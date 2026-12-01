@@ -3,7 +3,7 @@
    * Casca da aplicação — v5, agora com autenticação, escopo (pessoal/
    * família), e todos os modais portados até aqui.
    */
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { app } from './lib/stores/app.svelte';
   import { MemoryRepository } from './lib/data/MemoryRepository';
   import { FirestoreRepository } from './lib/data/FirestoreRepository';
@@ -11,7 +11,7 @@
   import type { Item, ShoppingList, OwnerRef, Household } from './lib/domain/types';
   import { initFirebase, observarSessao, sair as sairDaConta } from './lib/auth/firebase';
   import { migrarV4, aplicarMigracao } from './lib/data/migration';
-  import { corDe, iniciais } from './lib/domain/roles';
+  import { corDe, iniciais, ehResponsavel, podeSairDaFamilia } from './lib/domain/roles';
 
   import Recibo from './lib/ui/Recibo.svelte';
   import EntradaRapida from './lib/ui/EntradaRapida.svelte';
@@ -35,7 +35,9 @@
   import { deveMostrarOnboarding, marcarOnboardingVisto } from './lib/servicos/onboarding';
   import { gerarPdfDaLista } from './lib/servicos/pdf';
   import { compartilharLista } from './lib/servicos/compartilhar';
+  import { armazenamentoPadrao, escopoDeAbertura, lerUltimaLista, salvarUltimaLista } from './lib/servicos/ultimaLista';
   import { aisleKey, ordenarCategorias } from './lib/domain/aisles';
+  import { MODOS_ORDENACAO } from './lib/domain/exibicao';
   import { CATEGORIAS_PADRAO } from './lib/domain/categorize';
 
   import {
@@ -101,7 +103,16 @@
          * `owner.id == request.auth.uid`, e a consulta pedia por outro id.
          */
         if (app.escopo.owner.kind === 'user' && app.escopo.owner.id !== user.uid) {
-          app.escopo = { owner: { kind: 'user', id: user.uid }, nome: 'Minhas listas' };
+          // #6: abre no escopo e na lista em que a pessoa estava da última
+          // vez neste aparelho. Família só é restaurada se ela ainda for
+          // membro; senão, volta para "Minhas listas".
+          const guardado = lerUltimaLista(armazenamentoPadrao(), user.uid);
+          const casas = guardado?.owner.kind === 'household'
+            ? await primeiraLeituraDasCasas(repo, user.uid)
+            : [];
+          const abertura = escopoDeAbertura(guardado, user.uid, casas);
+          app.escopo = { owner: abertura.owner, nome: abertura.nome };
+          app.listaAtivaId = abertura.listId;
         }
         await tentarMigrarV4(user.uid);
         app.conectar(repo);
@@ -130,6 +141,42 @@
       carregandoSessao = false;
     });
     return () => { unsub(); app.desconectar(); desassinarItens?.(); };
+  });
+
+  /**
+   * Primeira leitura das famílias da pessoa, para validar a família guardada
+   * antes de abrir nela. Com o cache local do Firestore isso responde logo;
+   * sem rede e sem cache, desiste em 3 s e o app abre em "Minhas listas".
+   */
+  function primeiraLeituraDasCasas(r: Repository, uid: string): Promise<Household[]> {
+    return new Promise((resolve) => {
+      let feito = false;
+      let desassinar: (() => void) | null = null;
+      const terminar = (casas: Household[]) => {
+        if (feito) return;
+        feito = true;
+        clearTimeout(limite);
+        queueMicrotask(() => desassinar?.());
+        resolve(casas);
+      };
+      const limite = setTimeout(() => terminar([]), 3000);
+      desassinar = r.households.watchMyHouseholds(uid, terminar);
+      if (feito) desassinar();
+    });
+  }
+
+  // #6: guarda, neste aparelho, o escopo e a lista abertos. Só grava quando a
+  // lista ativa pertence ao escopo ativo — durante a troca de escopo, as
+  // listas antigas ainda estão na tela por um instante.
+  $effect(() => {
+    const u = app.usuario;
+    const l = app.listaAtiva;
+    const e = app.escopo;
+    if (!u || u.uid === 'local' || !l) return;
+    if (l.owner.kind !== e.owner.kind || l.owner.id !== e.owner.id) return;
+    salvarUltimaLista(armazenamentoPadrao(), u.uid, {
+      owner: { kind: e.owner.kind, id: e.owner.id }, nome: e.nome, listId: l.id
+    });
   });
 
   async function garantirListaInicial() {
@@ -180,8 +227,14 @@
 
   $effect(() => {
     const id = app.listaAtiva?.id ?? null;
-    desassinarItens?.();
-    desassinarItens = app.conectarItens(repo, id);
+    // `untrack`: no modo sem conta o MemoryRepository chama o callback na
+    // hora, e o callback lê e grava `app.itens`. Rastreado, isso fazia o
+    // efeito depender do próprio estado que grava e entrar em loop
+    // (effect_update_depth_exceeded), travando a tela. Só `id` é dependência.
+    untrack(() => {
+      desassinarItens?.();
+      desassinarItens = app.conectarItens(repo, id);
+    });
   });
 
   $effect(() => {
@@ -209,8 +262,12 @@
   }
   const aoAlternar = (i: Item) => alternarComprado(repo, i, app.usuario?.uid ?? null);
   const aoRemover = (i: Item) => repo.items.deleteItem(i.listId, i.id);
+  // #8: na lista corrida (ordem de inserção) os vizinhos são a lista toda;
+  // por corredor, só os itens da mesma categoria.
   const aoMover = (i: Item, d: -1 | 1) =>
-    moverItem(repo, i, app.itensDaAtiva.filter((x) => x.category === i.category), d);
+    moverItem(repo, i, app.ordenacao === 'insercao'
+      ? app.itensDaAtiva
+      : app.itensDaAtiva.filter((x) => x.category === i.category), d);
   /** NOVO: arrastar e soltar — `Recibo.svelte` já recalcula a ordem
    *  visual do grupo inteiro; aqui só persiste a posição do item movido. */
   const aoArrastar = (item: Item, novaOrdemDoGrupo: Item[]) =>
@@ -428,6 +485,10 @@
   }
   async function aoSairDaFamilia() {
     if (!familiaEmGerenciamento || !app.usuario) return;
+    if (!podeSairDaFamilia(familiaEmGerenciamento, app.usuario.uid)) {
+      mostrarToast('Você é o único responsável. Promova outra pessoa a responsável antes de sair.');
+      return;
+    }
     const eraEscopoAtivo = app.escopo.owner.kind === 'household' && app.escopo.owner.id === familiaEmGerenciamento.id;
     await sairDaFamilia(repo, familiaEmGerenciamento, app.usuario.uid);
     fecharGerenciarFamilia();
@@ -519,14 +580,21 @@
     {#if app.modoCompra && app.listaAtiva}
       <ModoCompra
         lista={app.listaAtiva} itens={app.itensDaAtiva}
-        ordens={app.perfil?.aisleOrders ?? {}} online={app.presenca}
+        ordens={app.perfil?.aisleOrders ?? {}} online={app.presenca} ordenacao={app.ordenacao}
         onToggle={aoAlternar} onSair={sairDoModoCompra} onFinalizar={abrirFinalizarCompra}
         onAdicionar={(texto) => aoAdicionar([{ name: texto, qty: '1', unit: '', category: '' } as any])}
       />
     {:else if app.listaAtiva}
+      <div class="ordenacao" role="group" aria-label="Ordem da lista">
+        <span class="ordenacaoRotulo" aria-hidden="true">Ordem</span>
+        {#each MODOS_ORDENACAO as m (m.valor)}
+          <button aria-pressed={app.ordenacao === m.valor}
+            onclick={() => app.definirOrdenacao(m.valor)}>{m.rotulo}</button>
+        {/each}
+      </div>
       <Recibo
         lista={app.listaAtiva} itens={app.itensDaAtiva}
-        ordens={app.perfil?.aisleOrders ?? {}} ocultarComprados={app.ocultarComprados}
+        ordens={app.perfil?.aisleOrders ?? {}} ocultarComprados={app.ocultarComprados} ordenacao={app.ordenacao}
         podeEditar={app.podeEditar} {nomeDe}
         onToggle={aoAlternar} onRemover={aoRemover} onMover={aoMover} onEditar={abrirEdicaoItem} onArrastar={aoArrastar}
       />
@@ -602,7 +670,8 @@
     />
   {:else if modalAberto === 'gerenciarFamilia' && familiaEmGerenciamento}
     <TelaGerenciarFamilia
-      household={familiaEmGerenciamento} uid={app.usuario!.uid} souDono={familiaEmGerenciamento.ownerUid === app.usuario!.uid}
+      household={familiaEmGerenciamento} uid={app.usuario!.uid} souDono={ehResponsavel(familiaEmGerenciamento, app.usuario!.uid)}
+      podeSair={podeSairDaFamilia(familiaEmGerenciamento, app.usuario!.uid)}
       convites={convitesDaCasa} linkBase={location.origin + location.pathname}
       onConvidar={aoConvidar} onRevogar={aoRevogarConvite} onMudarPapel={aoMudarPapel}
       onRemover={aoRemoverMembro} onSair={aoSairDaFamilia} onFechar={fecharGerenciarFamilia}
@@ -656,6 +725,19 @@
   .ferramentas button { width: 34px; height: 34px; border-radius: var(--r-md); border: 1px solid var(--border); background: var(--card); font-size: 15px; }
   main { padding: var(--sp-4); }
   .entrada-area { max-width: 560px; margin: 0 auto; }
+  .ordenacao {
+    max-width: 560px; margin: 0 auto var(--sp-3); display: flex; align-items: center; gap: 6px;
+  }
+  .ordenacaoRotulo {
+    font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--ink-light);
+    text-transform: uppercase; letter-spacing: var(--tracking-stamp); margin-right: 2px;
+  }
+  .ordenacao button {
+    flex: 1; font-family: var(--font-mono); font-size: 12px; font-weight: 700;
+    min-height: 36px; padding: 6px 8px; border-radius: var(--r-pill);
+    border: 1px solid var(--border); background: var(--card); color: var(--ink);
+  }
+  .ordenacao button[aria-pressed='true'] { background: var(--green); border-color: var(--green); color: #fff; }
   .acoesLista { display: flex; gap: var(--sp-2); margin-top: var(--sp-3); }
   .acoesLista button { flex: 1; font-family: var(--font-mono); font-weight: 700; font-size: 13px; padding: 12px; border-radius: var(--r-md); border: 1px solid var(--border); background: var(--card); min-height: var(--tap); }
   .acoesLista button.primaria { background: var(--green); color: #fff; border-color: var(--green); }

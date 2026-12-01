@@ -5,8 +5,8 @@
    * repositório, o que o torna testável e reaproveitável no modo compra.
    */
   import type { Item, ShoppingList, AisleOrder } from '../domain/types';
-  import { agruparPorCategoria, totalEstimado } from '../domain/items';
-  import { ordenarCategorias } from '../domain/aisles';
+  import { totalEstimado } from '../domain/items';
+  import { type ModoOrdenacao, gruposParaExibir, permiteReordenar } from '../domain/exibicao';
   import { formatPrice } from '../domain/prices';
   import { indiceAlvo, reordenar } from '../domain/dragReorder';
   import ItemLinha from './ItemLinha.svelte';
@@ -16,6 +16,8 @@
     itens: Item[];
     ordens?: Record<string, AisleOrder>;
     ocultarComprados?: boolean;
+    /** #8: por corredor (padrão), ordem de inserção ou A–Z. */
+    ordenacao?: ModoOrdenacao;
     podeEditar?: boolean;
     modoCompra?: boolean;
     nomeDe?: (uid: string | null) => string;
@@ -27,13 +29,14 @@
   }
 
   let {
-    lista, itens, ordens = {}, ocultarComprados = false, podeEditar = true,
+    lista, itens, ordens = {}, ocultarComprados = false, ordenacao = 'corredor', podeEditar = true,
     modoCompra = false, nomeDe = () => '', onToggle, onRemover, onEditar, onMover, onArrastar
   }: Props = $props();
 
   const visiveis = $derived(ocultarComprados ? itens.filter((i) => !i.bought) : itens);
-  const grupos = $derived(agruparPorCategoria(visiveis));
-  const categorias = $derived(ordenarCategorias(Object.keys(grupos), ordens, lista));
+  const gruposExibidos = $derived(gruposParaExibir(visiveis, ordenacao, ordens, lista));
+  const grupos = $derived(Object.fromEntries(gruposExibidos.map((g) => [g.chave, g.itens])) as Record<string, Item[]>);
+  const reordenavel = $derived(permiteReordenar(ordenacao));
   const comprados = $derived(itens.filter((i) => i.bought).length);
   const estimado = $derived(totalEstimado(itens));
   const progresso = $derived(itens.length ? Math.round((comprados / itens.length) * 100) : 0);
@@ -102,25 +105,28 @@
     {:else if visiveis.length === 0}
       <p class="vazio">Tudo pego! {itens.length} {itens.length === 1 ? 'item comprado' : 'itens comprados'}.</p>
     {:else}
-      {#each categorias as cat (cat)}
+      {#each gruposExibidos as g (g.chave)}
+        {@const cat = g.chave}
         <section
           class="grupo"
+          class:corrida={g.titulo === null}
           onpointermove={aoMoverPonteiro}
           onpointerup={aoSoltarPonteiro}
           onpointercancel={aoSoltarPonteiro}
         >
-          <h3>{cat === '' ? 'Sem categoria' : cat}</h3>
-          {#each grupos[cat] ?? [] as item, i (item.id)}
+          {#if g.titulo !== null}<h3>{g.titulo}</h3>{/if}
+          {#each g.itens as item, i (item.id)}
             <div bind:this={elementos[item.id]}>
               <ItemLinha
                 {item}
                 {podeEditar}
                 {modoCompra}
+                {reordenavel}
                 autor={nomeDe(item.addedBy)}
                 comprador={nomeDe(item.boughtBy)}
                 atribuido={nomeDe(item.assignedTo)}
                 primeiro={i === 0}
-                ultimo={i === (grupos[cat]?.length ?? 1) - 1}
+                ultimo={i === g.itens.length - 1}
                 arrastando={arrastando?.itemId === item.id}
                 {onToggle} {onRemover} {onEditar} {onMover}
                 onArrastarInicio={(e) => aoIniciarArrasto(e, item, cat)}
@@ -171,6 +177,8 @@
 
   /* Corta o custo de layout em listas longas sem tocar na lógica. */
   .grupo { content-visibility: auto; contain-intrinsic-size: auto 220px; margin-top: var(--sp-3); }
+  /* Lista corrida: um grupo só, potencialmente longo — sem estimativa fixa. */
+  .grupo.corrida { content-visibility: visible; }
   .grupo h3 {
     font-family: var(--font-mono); font-size: var(--fs-xs);
     text-transform: uppercase; letter-spacing: var(--tracking-stamp);

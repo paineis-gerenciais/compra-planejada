@@ -10,6 +10,8 @@
     comprador?: string;
     atribuido?: string;
     primeiro?: boolean;
+    /** Falso em A–Z (#8): a ordem é fixa, então some a alça e as setas. */
+    reordenavel?: boolean;
     ultimo?: boolean;
     arrastando?: boolean;
     onToggle: (i: Item) => void;
@@ -22,7 +24,7 @@
   let {
     item, podeEditar = true, modoCompra = false,
     comprador = '', atribuido = '',
-    primeiro = false, ultimo = false, arrastando = false,
+    primeiro = false, ultimo = false, arrastando = false, reordenavel = true,
     onToggle, onRemover, onEditar, onMover, onArrastarInicio
   }: Props = $props();
 
@@ -67,11 +69,13 @@
     <!-- Arrastar é o caminho principal; os botões ▲▼ continuam existindo
          de propósito — é a alternativa acessível por teclado e leitor de
          tela, e este projeto já removeu suporte assim antes por engano. -->
-    <button class="alca" aria-label="Arrastar {item.name} para reordenar" onpointerdown={onArrastarInicio}>⠿</button>
-    <span class="reordenar" role="group" aria-label="Reordenar {item.name}">
-      <button aria-label="Mover {item.name} para cima" disabled={primeiro} onclick={() => onMover?.(item, -1)}>▲</button>
-      <button aria-label="Mover {item.name} para baixo" disabled={ultimo} onclick={() => onMover?.(item, 1)}>▼</button>
-    </span>
+    {#if reordenavel}
+      <button class="alca" aria-label="Arrastar {item.name} para reordenar" onpointerdown={onArrastarInicio}>⠿</button>
+      <span class="reordenar" role="group" aria-label="Reordenar {item.name}">
+        <button aria-label="Mover {item.name} para cima" disabled={primeiro} onclick={() => onMover?.(item, -1)}>▲</button>
+        <button aria-label="Mover {item.name} para baixo" disabled={ultimo} onclick={() => onMover?.(item, 1)}>▼</button>
+      </span>
+    {/if}
     <button class="acao" aria-label="Editar {item.name}" onclick={() => onEditar?.(item)}>✎</button>
     <button class="acao remover" aria-label="Remover {item.name}" onclick={() => onRemover?.(item)}>&times;</button>
   {/if}

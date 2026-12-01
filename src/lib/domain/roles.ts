@@ -21,6 +21,23 @@ export function ehResponsavel(household: Household | null, uid: string | null): 
   return papelNa(household, uid) === 'owner';
 }
 
+/** Quantos membros têm papel de responsável. */
+export function contarResponsaveis(household: Household | null): number {
+  if (!household) return 0;
+  return Object.values(household.members).filter((m) => m.role === 'owner').length;
+}
+
+/**
+ * O último responsável não sai enquanto houver outras pessoas: sem ele, a
+ * família ficaria sem ninguém que convide, troque papéis ou remova membros.
+ * Sozinho, pode sair (a família é excluída).
+ */
+export function podeSairDaFamilia(household: Household | null, uid: string | null): boolean {
+  if (!household || !uid || !(uid in household.members)) return false;
+  if (Object.keys(household.members).length === 1) return true;
+  return !ehResponsavel(household, uid) || contarResponsaveis(household) > 1;
+}
+
 export function papelPorExtenso(role: Role): string {
   return ({ owner: 'responsável', editor: 'editor', viewer: 'só leitura' } as const)[role] ?? role;
 }

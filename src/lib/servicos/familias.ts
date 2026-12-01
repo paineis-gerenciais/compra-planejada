@@ -80,7 +80,9 @@ export async function entrarComConvite(
 export async function sairDaFamilia(
   repo: Repository, h: Household, uidUsuario: string
 ): Promise<void> {
-  const sozinho = h.memberUids.length === 1 && h.ownerUid === uidUsuario;
+  // Pelo papel, não por `ownerUid`: quem criou a família pode já ter saído, e
+  // o último membro restante (responsável promovido) exclui a família.
+  const sozinho = h.memberUids.length === 1 && h.memberUids[0] === uidUsuario;
   if (sozinho) await repo.households.deleteHousehold(h.id);
   else await repo.households.removeMember(h.id, uidUsuario);
 }

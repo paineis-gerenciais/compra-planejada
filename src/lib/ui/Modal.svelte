@@ -30,7 +30,7 @@
   .modal {
     background: var(--paper); width: 100%; max-width: 480px;
     border-radius: var(--r-lg) var(--r-lg) 0 0; padding: var(--sp-4) var(--sp-4) 0;
-    max-height: 88dvh; overflow-y: auto; box-shadow: 0 -10px 30px rgba(0,0,0,0.2);
+    max-height: 88dvh; overflow-y: auto; overscroll-behavior: contain; box-shadow: 0 -10px 30px rgba(0,0,0,0.2);
   }
   @media (min-width: 560px) { .modal { border-radius: var(--r-lg); margin: 20px; } }
   h2 { font-family: var(--font-mono); font-size: var(--fs-lg); margin: 0 0 var(--sp-2); text-transform: uppercase; letter-spacing: var(--tracking-stamp); }
@@ -47,4 +47,5 @@
   }
   :global(.rodape button.primario) { background: var(--green); color: #fff; border-color: var(--green); }
   :global(.rodape button.perigo) { background: var(--red); color: #fff; border-color: var(--red); }
+  :global(.rodape button:disabled) { opacity: 0.45; cursor: not-allowed; }
 </style>
