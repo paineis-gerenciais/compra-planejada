@@ -124,7 +124,17 @@ service cloud.firestore {
             && !(meuUid() in request.resource.data.members);
       }
 
-      allow read: if souMembro(hid);
+      allow get: if souMembro(hid);
+
+      /* #12: a consulta "minhas famílias" (memberUids array-contains uid)
+         era negada quando havia só `allow read: if souMembro(hid)` — numa
+         consulta o Firestore precisa provar a regra para QUALQUER documento
+         que possa voltar, e o get() do próprio documento não serve para
+         isso. Resultado: a lista de famílias ficava vazia em qualquer
+         aparelho que não estivesse já dentro da família. Esta condição é
+         provável pelo próprio filtro da consulta e continua impedindo
+         consultar famílias de outra pessoa ou a coleção inteira. */
+      allow list: if logado() && meuUid() in resource.data.memberUids;
 
       allow create: if logado()
                     && request.resource.data.ownerUid == meuUid()

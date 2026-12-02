@@ -55,9 +55,28 @@ jobs:
           path: dist
           retention-days: 7
 
+  regras_firestore:
+    # Testes das regras do Firestore no emulador (#12). Os dois erros de
+    # permissão já vistos em produção só aparecem aqui, não nos testes de
+    # domínio. Barra a publicação de site e regras se falhar.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - run: npm ci
+      - name: Regras do Firestore (emulador)
+        run: npm run test:regras
+
   publicar_preview:
     if: github.event_name == 'pull_request'
-    needs: build_e_testes
+    needs: [build_e_testes, regras_firestore]
     runs-on: ubuntu-latest
     permissions:
       checks: write
@@ -79,7 +98,7 @@ jobs:
 
   publicar_producao:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: build_e_testes
+    needs: [build_e_testes, regras_firestore]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -105,7 +124,7 @@ jobs:
     # sempre é mais simples e não tem efeito colateral: reenviar o mesmo
     # conteúdo de regras é praticamente instantâneo e idempotente.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: build_e_testes
+    needs: [build_e_testes, regras_firestore]
     runs-on: ubuntu-latest
     permissions:
       contents: read

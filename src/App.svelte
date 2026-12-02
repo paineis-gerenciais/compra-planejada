@@ -31,6 +31,7 @@
   import ModalOrdemCorredores from './lib/ui/ModalOrdemCorredores.svelte';
   import ModalEditarItem from './lib/ui/ModalEditarItem.svelte';
   import ModalConta from './lib/ui/ModalConta.svelte';
+  import FaixaFamilias from './lib/ui/FaixaFamilias.svelte';
 
   import { deveMostrarOnboarding, marcarOnboardingVisto } from './lib/servicos/onboarding';
   import { gerarPdfDaLista } from './lib/servicos/pdf';
@@ -38,6 +39,7 @@
   import { armazenamentoPadrao, escopoDeAbertura, lerUltimaLista, salvarUltimaLista } from './lib/servicos/ultimaLista';
   import { aisleKey, ordenarCategorias } from './lib/domain/aisles';
   import { MODOS_ORDENACAO } from './lib/domain/exibicao';
+  import { faixaFamiliasVisivel, lerFamiliasDispensadas, salvarFamiliasDispensadas } from './lib/servicos/preferencias';
   import { CATEGORIAS_PADRAO } from './lib/domain/categorize';
 
   import {
@@ -178,6 +180,18 @@
       owner: { kind: e.owner.kind, id: e.owner.id }, nome: e.nome, listId: l.id
     });
   });
+
+  // #12: famílias cuja faixa a pessoa escondeu neste aparelho.
+  let familiasDispensadas = $state<string[]>([]);
+  $effect(() => {
+    const uid = app.usuario?.uid;
+    familiasDispensadas = uid ? lerFamiliasDispensadas(armazenamentoPadrao(), uid) : [];
+  });
+  function dispensarFaixaFamilias(): void {
+    if (!app.usuario) return;
+    familiasDispensadas = app.casas.map((c) => c.id);
+    salvarFamiliasDispensadas(armazenamentoPadrao(), app.usuario.uid, familiasDispensadas);
+  }
 
   async function garantirListaInicial() {
     if (!app.listas.length) {
@@ -541,21 +555,34 @@
 {:else if mostrarOnboarding}
   <TelaOnboarding onConcluir={() => { marcarOnboardingVisto(); mostrarOnboarding = false; }} />
 {:else}
+  {#if !app.modoCompra}
+  <!-- #10: no modo compra o cabeçalho some — ele ficava preso no topo por
+       cima da lista. O modo compra tem a própria barra (Sair, lista, Ocultar). -->
   <header>
     <div class="linhaTitulo">
       <h1><span class="ponto">●</span> Compra Planejada</h1>
       <button class="contaBtn" title="Sua conta" aria-label="Sua conta" onclick={() => (modalAberto = 'conta')}>👤</button>
     </div>
-    <button
-      class="escopoPill"
-      title={semConta ? undefined : 'Trocar entre suas listas e famílias'}
-      disabled={semConta}
-      onclick={() => (modalAberto = 'familias')}
-    >
-      <span class="escopoAvatar" style:background={corDeEscopo}>{iniciaisDoEscopo}</span>
-      <span class="escopoNome">{app.escopo.nome}</span>
-      {#if !semConta}<span class="escopoSeta" aria-hidden="true">▾</span>{/if}
-    </button>
+    <!-- #11: os quatro botões sobem para a linha da família; as abas das
+         listas ficam com a linha de baixo inteira. -->
+    <div class="linhaEscopo">
+      <button
+        class="escopoPill"
+        title={semConta ? undefined : 'Trocar entre suas listas e famílias'}
+        disabled={semConta}
+        onclick={() => (modalAberto = 'familias')}
+      >
+        <span class="escopoAvatar" style:background={corDeEscopo}>{iniciaisDoEscopo}</span>
+        <span class="escopoNome">{app.escopo.nome}</span>
+        {#if !semConta}<span class="escopoSeta" aria-hidden="true">▾</span>{/if}
+      </button>
+      <div class="ferramentas">
+        <button title="Preços" aria-label="Preços" onclick={() => (modalAberto = 'precos')}>💰</button>
+        <button title="O que sua cesta está dizendo" aria-label="O que sua cesta está dizendo" onclick={() => (modalAberto = 'insights')}>💡</button>
+        <button title="Ler cupom fiscal" aria-label="Ler cupom fiscal" onclick={() => (modalAberto = 'ocr')}>📷</button>
+        <button title="Compras finalizadas" aria-label="Compras finalizadas" onclick={() => (modalAberto = 'historico')}>🕘</button>
+      </div>
+    </div>
     <div class="linhaTopo">
       <div class="abas" role="tablist" aria-label="Listas">
         {#each app.listas as l (l.id)}
@@ -567,14 +594,9 @@
           <button class="novaLista" title="Nova lista" aria-label="Nova lista" onclick={() => (modalAberto = 'novaLista')}>+</button>
         {/if}
       </div>
-      <div class="ferramentas">
-        <button title="Preços" onclick={() => (modalAberto = 'precos')}>💰</button>
-        <button title="Insights" onclick={() => (modalAberto = 'insights')}>💡</button>
-        <button title="Ler cupom" onclick={() => (modalAberto = 'ocr')}>📷</button>
-        <button title="Histórico" onclick={() => (modalAberto = 'historico')}>🕘</button>
-      </div>
     </div>
   </header>
+  {/if}
 
   <main>
     {#if app.modoCompra && app.listaAtiva}
@@ -585,6 +607,12 @@
         onAdicionar={(texto) => aoAdicionar([{ name: texto, qty: '1', unit: '', category: '' } as any])}
       />
     {:else if app.listaAtiva}
+      {#if app.escopo.owner.kind === 'user'}
+        {#if faixaFamiliasVisivel(app.casas.map((c) => c.id), familiasDispensadas)}
+          <FaixaFamilias casas={app.casas} onDispensar={dispensarFaixaFamilias}
+            onEscolher={(c) => aoEscolherEscopo({ kind: 'household', id: c.id }, c.name)} />
+        {/if}
+      {/if}
       <div class="ordenacao" role="group" aria-label="Ordem da lista">
         <span class="ordenacaoRotulo" aria-hidden="true">Ordem</span>
         {#each MODOS_ORDENACAO as m (m.valor)}
@@ -698,11 +726,12 @@
     background: var(--card); font-size: 14px; margin-bottom: var(--sp-2); flex-shrink: 0;
   }
 
+  .linhaEscopo { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); }
   .escopoPill {
-    display: inline-flex; align-items: center; gap: 7px; max-width: 100%;
+    display: inline-flex; align-items: center; gap: 7px; max-width: 100%; min-width: 0; flex: 0 1 auto;
     font-family: var(--font-mono); font-size: 11px; color: var(--ink);
     border: 1px solid var(--border); border-radius: var(--r-pill); padding: 4px 10px 4px 5px;
-    background: var(--card); margin-bottom: var(--sp-2); min-height: 30px;
+    background: var(--card); min-height: 30px;
   }
   .escopoPill:disabled { opacity: 0.7; }
   .escopoAvatar {
@@ -721,7 +750,7 @@
     flex-shrink: 0; width: 36px; padding: 0; font-size: 18px; font-weight: 700;
     color: var(--green); border-color: var(--green); border-style: dashed;
   }
-  .ferramentas { display: flex; gap: 4px; flex-shrink: 0; }
+  .ferramentas { display: flex; gap: 4px; flex-shrink: 0; margin-left: auto; }
   .ferramentas button { width: 34px; height: 34px; border-radius: var(--r-md); border: 1px solid var(--border); background: var(--card); font-size: 15px; }
   main { padding: var(--sp-4); }
   .entrada-area { max-width: 560px; margin: 0 auto; }
