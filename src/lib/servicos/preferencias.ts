@@ -16,3 +16,31 @@ export function lerOrdenacao(a: ArmazenamentoSimples | null): ModoOrdenacao {
 export function salvarOrdenacao(a: ArmazenamentoSimples | null, modo: ModoOrdenacao): void {
   gravarTexto(a, CHAVE_ORDENACAO, modo);
 }
+
+/**
+ * Faixa "Suas famílias" em Minhas listas (#12). O × guarda, neste aparelho e
+ * por usuário, quais famílias já estavam na faixa; ela volta a aparecer só
+ * quando surge uma família que não estava entre as dispensadas.
+ */
+export function chaveFaixaFamilias(uid: string): string {
+  return 'compra-planejada:faixaFamilias:' + uid;
+}
+
+export function lerFamiliasDispensadas(a: ArmazenamentoSimples | null, uid: string): string[] {
+  const bruto = lerTexto(a, chaveFaixaFamilias(uid));
+  if (!bruto) return [];
+  try {
+    const v = JSON.parse(bruto);
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function salvarFamiliasDispensadas(a: ArmazenamentoSimples | null, uid: string, ids: string[]): void {
+  gravarTexto(a, chaveFaixaFamilias(uid), JSON.stringify(ids));
+}
+
+export function faixaFamiliasVisivel(idsDasCasas: string[], dispensadas: string[]): boolean {
+  return idsDasCasas.some((id) => !dispensadas.includes(id));
+}

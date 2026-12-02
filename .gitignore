@@ -4,3 +4,6 @@ dist/
 .env.local
 *.local
 .DS_Store
+
+# logs do emulador do Firebase (npm run test:regras)
+*-debug.log
