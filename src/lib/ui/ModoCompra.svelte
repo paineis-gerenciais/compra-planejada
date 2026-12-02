@@ -5,8 +5,8 @@
    * (nativo → vídeo mudo → dica ao usuário — ver pendência 6 da v4).
    */
   import type { Item, ShoppingList, Presence } from '../domain/types';
-  import { agruparPorCategoria, totalGasto } from '../domain/items';
-  import { ordenarCategorias } from '../domain/aisles';
+  import { totalGasto } from '../domain/items';
+  import { type ModoOrdenacao, gruposParaExibir } from '../domain/exibicao';
   import { formatPrice } from '../domain/prices';
   import ItemLinha from './ItemLinha.svelte';
 
@@ -15,20 +15,21 @@
     itens: Item[];
     ordens: Record<string, any>;
     online: Presence[];
+    /** #8: o modo compra segue a ordenação escolhida na tela da lista. */
+    ordenacao?: ModoOrdenacao;
     onToggle: (i: Item) => void;
     onSair: () => void;
     onFinalizar: () => void;
     onAdicionar: (nome: string) => void;
   }
-  let { lista, itens, ordens, online, onToggle, onSair, onFinalizar, onAdicionar }: Props = $props();
+  let { lista, itens, ordens, online, ordenacao = 'corredor', onToggle, onSair, onFinalizar, onAdicionar }: Props = $props();
 
   let ocultarComprados = $state(false);
   let mostrarAdd = $state(false);
   let textoNovo = $state('');
 
   const visiveis = $derived(ocultarComprados ? itens.filter((i) => !i.bought) : itens);
-  const grupos = $derived(agruparPorCategoria(visiveis));
-  const categorias = $derived(ordenarCategorias(Object.keys(grupos), ordens, lista));
+  const gruposExibidos = $derived(gruposParaExibir(visiveis, ordenacao, ordens, lista));
   const total = $derived(itens.length);
   const comprados = $derived(itens.filter((i) => i.bought).length);
   const progresso = $derived(total ? Math.round((comprados / total) * 100) : 0);
@@ -91,10 +92,10 @@
     {#if visiveis.length === 0}
       <p class="vazio">🎉 Tudo pego!<br />Toque em <strong>Finalizar compra</strong> abaixo.</p>
     {:else}
-      {#each categorias as cat (cat)}
+      {#each gruposExibidos as g (g.chave)}
         <section class="grupo">
-          <h3>{cat === '' ? 'Sem categoria' : cat}</h3>
-          {#each grupos[cat] ?? [] as item, i (item.id)}
+          {#if g.titulo !== null}<h3>{g.titulo}</h3>{/if}
+          {#each g.itens as item (item.id)}
             <ItemLinha {item} modoCompra podeEditar {onToggle} />
           {/each}
         </section>

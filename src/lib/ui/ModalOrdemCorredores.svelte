@@ -89,10 +89,12 @@
   .linha {
     display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3);
     margin-bottom: 6px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--card);
-    touch-action: none;
   }
   .linha.arrastando { opacity: 0.5; border-color: var(--green); border-style: dashed; }
-  .alca { background: none; border: none; color: var(--ink-light); font-size: 16px; cursor: grab; padding: 4px 2px; touch-action: none; }
+  /* Só a alça bloqueia o gesto do navegador: com `touch-action: none` na
+     linha inteira (como era), qualquer toque virava arrasto e a lista não
+     rolava no celular (#7). */
+  .alca { background: none; border: none; color: var(--ink-light); font-size: 16px; cursor: grab; padding: 4px 2px; touch-action: none; min-width: 32px; min-height: 32px; }
   .posicao { font-family: var(--font-mono); font-size: 11px; color: var(--ink-light); width: 18px; flex-shrink: 0; }
   .nome { flex: 1; font-size: var(--fs-md); }
   .botoes { display: flex; flex-direction: column; gap: 1px; flex-shrink: 0; }

@@ -12,6 +12,9 @@ import type {
 } from '../domain/types';
 import type { Repository, Unsubscribe } from '../data/repository';
 import { podeEditar } from '../domain/roles';
+import type { ModoOrdenacao } from '../domain/exibicao';
+import { armazenamentoPadrao } from '../servicos/armazenamento';
+import { lerOrdenacao, salvarOrdenacao } from '../servicos/preferencias';
 
 export interface Escopo {
   owner: OwnerRef;
@@ -34,6 +37,8 @@ class AppState {
   listaAtivaId = $state<string | null>(null);
   modoCompra = $state(false);
   ocultarComprados = $state(false);
+  /** #8: por corredor, ordem de inserção ou A–Z — guardado neste aparelho. */
+  ordenacao = $state<ModoOrdenacao>(lerOrdenacao(armazenamentoPadrao()));
   tema = $state<'claro' | 'escuro'>('claro');
   sincronizacao = $state<'local' | 'sincronizando' | 'salvo' | 'offline' | 'erro'>('local');
 
@@ -43,6 +48,11 @@ class AppState {
   online = $derived(this.presenca.filter((p) => Date.now() - p.lastSeen < 90_000));
 
   private assinaturas: Unsubscribe[] = [];
+
+  definirOrdenacao(modo: ModoOrdenacao): void {
+    this.ordenacao = modo;
+    salvarOrdenacao(armazenamentoPadrao(), modo);
+  }
 
   /** Reassina tudo ao trocar de escopo. Um lugar só, para não vazar listener. */
   conectar(repo: Repository): void {

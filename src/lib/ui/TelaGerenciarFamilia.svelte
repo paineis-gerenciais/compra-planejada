@@ -8,6 +8,8 @@
     household: Household;
     uid: string;
     souDono: boolean;
+    /** Falso quando a pessoa é a única responsável e há outros membros. */
+    podeSair: boolean;
     convites: ConviteVisivel[];
     linkBase: string;
     onConvidar: (papel: Exclude<Role, 'owner'>) => Promise<string>;
@@ -18,7 +20,7 @@
     onFechar: () => void;
   }
   let {
-    household, uid, souDono, convites, linkBase,
+    household, uid, souDono, podeSair, convites, linkBase,
     onConvidar, onRevogar, onMudarPapel, onRemover, onSair, onFechar
   }: Props = $props();
 
@@ -95,9 +97,13 @@
     </div>
   {/each}
 
+  {#if !podeSair}
+    <p class="nota aviso">Você é o único responsável. Para sair, promova outra pessoa a responsável.</p>
+  {/if}
+
   {#snippet rodape()}
     <button onclick={onFechar}>Fechar</button>
-    <button class="perigo" onclick={onSair}>{souDono && membros.length === 1 ? 'Excluir família' : 'Sair da família'}</button>
+    <button class="perigo" onclick={onSair} disabled={!podeSair}>{membros.length === 1 ? 'Excluir família' : 'Sair da família'}</button>
   {/snippet}
 </Modal>
 
@@ -110,6 +116,7 @@
   .codigoBox { background: var(--amber-light); border: 1px dashed var(--amber); border-radius: var(--r-md); padding: var(--sp-3); margin-top: var(--sp-2); text-align: center; }
   .codigo { font-family: var(--font-mono); font-size: 19px; font-weight: 700; letter-spacing: 3px; }
   .nota { font-size: 11.5px; color: var(--ink-light); margin: 4px 0 8px; }
+  .aviso { margin-top: var(--sp-3); text-align: left; }
   .conviteRow { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; font-family: var(--font-mono); font-size: 12px; }
   .mini { font-size: 11px; padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--r-sm); background: none; }
   .membro { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) 0; border-bottom: 1px dashed var(--border); }
